@@ -70,6 +70,7 @@ struct ReflectionCandidate: Codable, Equatable {
 
 struct SessionPersistence {
   private static let snapshotKey = "quest-session-v0"
+  private static let tasteKey = "quest-taste-by-seed-v1"
   private static let introKey = "has-seen-intro-v0"
 
   let defaults: UserDefaults
@@ -81,6 +82,22 @@ struct SessionPersistence {
   var hasSeenIntro: Bool {
     get { defaults.bool(forKey: Self.introKey) }
     nonmutating set { defaults.set(newValue, forKey: Self.introKey) }
+  }
+
+  var tastes: [Int: Bool]? {
+    get {
+      guard let values = defaults.dictionary(forKey: Self.tasteKey) as? [String: Bool] else {
+        return nil
+      }
+      return values.reduce(into: [:]) { result, pair in
+        if let id = Int(pair.key) { result[id] = pair.value }
+      }
+    }
+    nonmutating set {
+      defaults.set(newValue.map { values in
+        Dictionary(uniqueKeysWithValues: values.map { (String($0.key), $0.value) })
+      }, forKey: Self.tasteKey)
+    }
   }
 
   func load() -> QuestSessionSnapshot? {

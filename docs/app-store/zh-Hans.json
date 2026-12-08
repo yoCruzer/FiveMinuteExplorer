@@ -1,0 +1,12 @@
+{
+  "locale": "zh-Hans",
+  "name": "5分钟探索",
+  "subtitle": "从眼前的一件小事开始",
+  "promotionalText": "等一杯咖啡、在窗边站一会儿，或只是想放下手机。看看这一刻，身旁有什么值得留意。",
+  "description": "有几分钟空闲？试着听听远处和近处的声音，观察身边物件的设计，或从一个熟悉的地方找出过去忽略的细节。每次只需挑一条探索，读完提示就可以收起手机。\n\n572 条中文探索分布在 10 个主题中，涵盖观察、倾听、想象、轻微活动和安静休息。你可以按当下想做的事或所处场景挑选，也可以搜索关键词、收藏喜欢的卡片，留到下次再试。\n\n内容随应用安装，离线也能使用。无须登录，无广告，无需定位。",
+  "keywords": "观察,日常,散步,注意力,休息,好奇心,放下手机,感官,灵感,离线",
+  "supportUrl": "https://github.com/yoCruzer/FiveMinuteExplorer/blob/store-support/docs/app-store/SUPPORT.md",
+  "privacyPolicyUrl": "https://github.com/yoCruzer/FiveMinuteExplorer/blob/store-support/docs/app-store/PRIVACY.md",
+  "primaryCategory": "LIFESTYLE",
+  "reviewNotes": "The app is in Simplified Chinese. No login, purchase, network connection, or location permission is needed. Open the home screen and read the activity card. Use its bookmark to save it, then open 探索更多 (Explore) and 我的收藏 (Saved) to find it again. Search the activity library for 声音 (sound) or browse by topic and context. Manual context selection never uses the device location. The catalog and recommendations work on device."
+}

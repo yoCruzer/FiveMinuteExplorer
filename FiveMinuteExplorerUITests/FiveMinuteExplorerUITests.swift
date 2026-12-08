@@ -1,95 +1,166 @@
-//
-//  FiveMinuteExplorerUITests.swift
-//  FiveMinuteExplorerUITests
-//
-//  Created by hanghang on 2026/9/7.
-//
-
 import XCTest
 
+@MainActor
 final class FiveMinuteExplorerUITests: XCTestCase {
+    override func setUpWithError() throws { continueAfterFailure = false }
 
-    override func setUpWithError() throws {
-        // Put setup code here. This method is called before the invocation of each test method in the class.
-
-        // In UI tests it is usually best to stop immediately when a failure occurs.
-        continueAfterFailure = false
-
-        // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
-    override func tearDownWithError() throws {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<12 {
+            if element.isHittable && app.frame.contains(element.frame.center) { return }
+            app.swipeUp()
+        }
     }
 
-    @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
+    private func launch(large: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchEnvironment["FME_UI_TEST_STORE"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-has-seen-intro-v0", "NO"]
+        if large {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
         app.launch()
-
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
-        // XCUIAutomation Documentation
-        // https://developer.apple.com/documentation/xcuiautomation
+        return app
     }
 
-    @MainActor
-    func testLaunchPerformance() throws {
-        // This measures how long it takes to launch your application.
-        measure(metrics: [XCTApplicationLaunchMetric()]) {
-            XCUIApplication().launch()
-        }
-    }
-
-    @MainActor
-    func testStabilizationLargeTextFlow() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-has-seen-intro-v0", "NO", "-UIPreferredContentSizeCategoryName",
-                               "UICTContentSizeCategoryAccessibilityXXXL"]
-        app.launch()
-        func capture(_ name: String) {
-            let attachment = XCTAttachment(screenshot: app.screenshot())
-            attachment.name = name
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
-        func reveal(_ element: XCUIElement) {
-            for _ in 0..<8 {
-                if element.isHittable { return }
-                app.swipeUp()
-            }
-        }
-        XCTAssertTrue(app.staticTexts["给我 5 分钟，让我重新看见这里"].waitForExistence(timeout: 10))
-        capture("01-intro-large-text")
+    func testBrowseSaveRestoreAndSearch() throws {
+        let app = launch()
         let start = app.buttons["开始探索"]
-        reveal(start)
-        XCTAssertTrue(start.isHittable)
-        capture("02-intro-start-reachable")
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        capture(app, "store-01-intro")
+        reveal(start, in: app)
         start.tap()
-        XCTAssertTrue(app.buttons["探索更多"].waitForExistence(timeout: 10))
-        capture("03-home-large-text")
+        let explore = app.buttons["探索更多"]
+        reveal(explore, in: app)
+        explore.tap()
+        let listen = app.buttons["shelf-explore_state:listen"]
+        XCTAssertTrue(app.buttons["library-saved"].waitForExistence(timeout: 8))
+        capture(app, "store-03-directory")
+        reveal(listen, in: app)
+        listen.tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "library-quest-")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        let rowID = row.identifier
+        capture(app, "store-04-listening")
+        row.tap()
+        let title = app.staticTexts["quest-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let expected = title.label
+        capture(app, "store-02-focus")
+        let bookmark = app.buttons["quest-bookmark"]
+        reveal(bookmark, in: app)
+        if bookmark.label.contains("取消") { bookmark.tap() }
+        bookmark.tap()
+        app.terminate()
+        app.launchArguments.removeLast(2)
+        app.launch()
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertEqual(title.label, expected)
+        reveal(explore, in: app)
+        explore.tap()
+        app.buttons["library-saved"].tap()
+        XCTAssertTrue(app.buttons[rowID].waitForExistence(timeout: 5))
+        app.buttons[rowID].tap()
+        XCTAssertEqual(title.label, expected)
+        reveal(bookmark, in: app)
+        bookmark.tap()
+        reveal(explore, in: app)
+        explore.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("qqxxzz")
+        XCTAssertTrue(app.staticTexts["没有找到相关探索"].waitForExistence(timeout: 5))
+        app.buttons["清除搜索"].tap()
+        XCTAssertTrue(app.buttons["library-saved"].waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("最抢眼的颜色")
+        let color = app.buttons["library-quest-1"]
+        XCTAssertTrue(color.waitForExistence(timeout: 5))
+        color.tap()
+        XCTAssertEqual(title.label, "最抢眼的颜色")
+    }
+
+    func testPrivacyExportAndEraseConfirmation() throws {
+        let app = launch()
+        app.buttons["开始探索"].tap()
+        let bookmark = app.buttons["quest-bookmark"]
+        reveal(bookmark, in: app)
+        if !bookmark.label.contains("取消") { bookmark.tap() }
+        app.buttons["app-info"].tap()
+        let privacy = app.buttons["app-privacy"]
+        reveal(privacy, in: app)
+        privacy.tap()
+        XCTAssertTrue(app.navigationBars["隐私政策"].waitForExistence(timeout: 5))
+        app.navigationBars["隐私政策"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["使用说明与数据"].waitForExistence(timeout: 5))
+        let export = app.buttons["生成使用记录文件"]
+        reveal(export, in: app)
+        export.tap()
+        XCTAssertTrue(app.buttons["分享 JSON 文件"].waitForExistence(timeout: 8))
+        let erase = app.buttons["erase-local-data"]
+        reveal(erase, in: app)
+        erase.tap()
+        app.alerts.buttons["取消"].tap()
+        app.buttons["完成"].tap()
+        XCTAssertTrue(bookmark.label.contains("取消"))
+        app.buttons["app-info"].tap()
+        reveal(erase, in: app)
+        erase.tap()
+        app.alerts.buttons["删除所有记录"].tap()
+        XCTAssertTrue(app.buttons["开始探索"].waitForExistence(timeout: 5))
+        app.buttons["开始探索"].tap()
         app.buttons["探索更多"].tap()
-        let listen = app.collectionViews.buttons["听一听"]
-        reveal(listen)
-        capture("04-library-categories")
+        app.buttons["library-saved"].tap()
+        XCTAssertTrue(app.staticTexts["还没有收藏"].waitForExistence(timeout: 5))
+    }
+
+    func testLaunchPerformance() throws {
+        let options = XCTMeasureOptions()
+        options.iterationCount = 5
+        let app = XCUIApplication()
+        app.launchEnvironment["FME_UI_TEST_STORE"] = UUID().uuidString
+        measure(metrics: [XCTApplicationLaunchMetric()], options: options) { app.launch() }
+    }
+
+    func testStabilizationLargeTextFlow() throws {
+        let app = launch(large: true)
+        let start = app.buttons["开始探索"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        reveal(start, in: app)
+        capture(app, "large-01-intro")
+        start.tap()
+        let explore = app.buttons["探索更多"]
+        reveal(explore, in: app)
+        capture(app, "large-02-home")
+        explore.tap()
+        let listen = app.buttons["shelf-explore_state:listen"]
+        reveal(listen, in: app)
         listen.tap()
         let quest = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "library-quest-")).firstMatch
         XCTAssertTrue(quest.waitForExistence(timeout: 5))
-        capture("05-library-detail-large-text")
+        capture(app, "large-03-shelf")
         quest.tap()
-        XCTAssertTrue(app.buttons["不适合我"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["quest-title"].waitForExistence(timeout: 5))
         XCUIDevice.shared.press(.home)
-        // Exercise the real >60-second Useful Exit without injecting app-only test state.
         Thread.sleep(forTimeInterval: 65)
         app.activate()
         let dismiss = app.buttons["暂不回答"]
         XCTAssertTrue(dismiss.waitForExistence(timeout: 10))
-        capture("06-feedback-large-text")
         let notTried = app.buttons["没做"]
-        reveal(notTried)
-        XCTAssertTrue(notTried.isHittable)
-        capture("07-feedback-answer-reachable")
+        reveal(notTried, in: app)
+        capture(app, "large-04-feedback")
         notTried.tap()
-        XCTAssertTrue(app.buttons["探索更多"].waitForExistence(timeout: 5))
+        XCTAssertTrue(explore.waitForExistence(timeout: 5))
     }
+}
+
+private extension CGRect {
+    var center: CGPoint { CGPoint(x: midX, y: midY) }
 }

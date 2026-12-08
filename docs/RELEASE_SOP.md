@@ -5,9 +5,9 @@
 3. After approval, merge deliberately. R1.1 automation does not merge.
 4. Wait for **main push iOS CI** to pass at the exact merged HEAD.
 5. In Actions, run **iOS Full QA** manually on `main` (or `gh workflow run ios-full-qa.yml --ref main`). Wait for success at the same HEAD. The workflow becomes dispatchable once introduced on the default branch.
-6. On a clean, up-to-date local `main`, run `scripts/release-preflight.sh 0.1.0 1`, then `scripts/create-testflight-tag.sh 0.1.0 1` for a dry run.
-7. Only after independent review and both exact-main-HEAD gates, intentionally run `scripts/create-testflight-tag.sh 0.1.0 1 --push`.
-8. The `testflight-0.1.0-build1` tag triggers the existing Xcode Cloud archive/distribution path. Inspect that build, then perform TestFlight iPhone device testing.
+6. On a clean, up-to-date local `main`, run `scripts/release-preflight.sh 1.0 2`, then `scripts/create-testflight-tag.sh 1.0 2` for a dry run.
+7. Only after independent review and both exact-main-HEAD gates, intentionally run `scripts/create-testflight-tag.sh 1.0 2 --push`.
+8. The `testflight-1.0-build2` tag triggers the existing Xcode Cloud archive/distribution path. Inspect that build, then perform TestFlight iPhone device testing.
 
 No TestFlight tag before independent review. Neither release script merges or uploads to App Store Connect. Normal CI has read-only permissions, no secrets and no signing; Xcode Cloud remains the signing/distribution system. Public CI uses standard `ubuntu-latest` and `macos-26` runners.
 

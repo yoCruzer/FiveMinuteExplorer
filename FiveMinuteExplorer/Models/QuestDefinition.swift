@@ -29,25 +29,50 @@ struct QuestDefinition: Codable, Identifiable, Hashable, Sendable {
     time.replacingOccurrences(of: "min", with: "分钟")
   }
 
+  private static let safetyNames = [
+    "DaylightOnly": "仅限白天", "NightSafeOnly": "仅限安全明亮的夜间环境",
+    "CompanionOnly": "需要同伴", "PublicSpaceOnly": "仅限公共空间",
+    "OptionalCamera": "可选拍照", "OptionalText": "可选文字记录",
+    "OptionalLookup": "可选查询", "NoPhoneDrawing": "需要纸笔",
+    "NaturalInteractionOnly": "仅限自然互动", "ExitAfterShare": "分享后收起手机",
+    "DoNotInterfere": "请勿影响他人", "EyesUp": "留意脚下和周围",
+    "NoActionRequired": "只需想象", "NoDeclutteringRequired": "无需整理",
+    "NoDisassembly": "请勿拆卸", "NoLoudNoise": "避免制造噪音",
+    "NoPeoplePhotography": "请勿拍摄他人", "NoRoadCrossing": "无需过马路",
+    "NoSniffingUnknownSubstances": "请勿靠近嗅闻不明物质", "NoTouch": "只观察，不触碰",
+    "NoUnknownSubstances": "避开不明物品", "NoWildlifeDisturbance": "请勿打扰野生动物",
+    "OwnUseOnly": "只整理自己用过的东西", "SafeLitterOnly": "仅限普通、安全、干燥的垃圾",
+    "SafeObjectOnly": "仅限可安全移动的物品", "SafePostureOnly": "保持安全姿势",
+  ]
+
+  static let contextNames = [
+    "Anywhere": "任何地方", "Home": "家中", "Work": "工作场所", "School": "学校",
+    "Station": "车站", "Airport": "机场", "Cafe": "咖啡馆", "Restaurant": "餐厅",
+    "Waiting": "等待时", "Waiting for Food": "等餐时", "Travel": "旅行中",
+    "Hotel": "酒店", "Night": "夜晚", "Nature Nearby": "附近有自然",
+    "Familiar Place": "熟悉的地方", "Daylight": "白天", "Public Space": "公共空间",
+    "Safe Walking Area": "安全步行区域", "After Discovery": "刚有新发现时",
+    "After Quest": "探索之后", "After Rain": "雨后", "Break": "休息时",
+    "Built Environment": "建筑或街区", "Cold Weather": "天气寒冷时",
+    "Commercial Area": "商业街区", "Creative Mood": "想创作时",
+    "Daylight or Safe Lit Space": "白天或照明良好的安全场所", "Golden Hour": "晨昏时分",
+    "Hot Weather": "天气炎热时", "Identification Mood": "想辨认事物时",
+    "Indoor Lighting": "室内灯光下", "Lit Space": "有照明的地方", "Mall": "商场",
+    "Natural Interaction": "自然交流时", "Open View": "视野开阔处", "Paper Nearby": "手边有纸笔",
+    "Photo Mood": "想拍照时", "Public Safe Space": "安全的公共场所", "Rain": "雨天",
+    "Safe Lit Space": "照明良好的安全场所", "Safe Place": "安全的地方", "Safe Public Space": "安全的公共场所",
+    "Seasonal": "当季景物旁", "Seated": "坐着时", "Shared Space": "共用空间",
+    "Sky Visible": "看得见天空的地方", "Text-rich Space": "文字较多的地方",
+    "Threshold Space": "空间交界处", "Transition": "两件事的间隙", "Weather Context": "能观察到天气影响的地方",
+    "Weather-exposed": "露天处", "Window Nearby": "窗边", "Windy": "有风时",
+    "Windy or Outdoor": "有风时或户外", "With Companion": "有同伴时", "With Friend": "和朋友在一起时",
+  ]
+
   var requirementLabels: [String] {
-    let labels = [
-      "DaylightOnly": "仅限白天", "NightSafeOnly": "仅限安全明亮的夜间环境",
-      "CompanionOnly": "需要同伴", "PublicSpaceOnly": "仅限公共空间",
-      "OptionalCamera": "可选拍照", "OptionalText": "可选文字记录",
-      "OptionalLookup": "可选查询", "NoPhoneDrawing": "需要纸笔",
-      "NaturalInteractionOnly": "仅限自然互动", "ExitAfterShare": "分享后收起手机",
-    ]
-    var result = safety.compactMap { labels[$0] }
+    var result = safety.compactMap { Self.safetyNames[$0] }
     if context.contains("Safe Walking Area") { result.append("需要安全步行区域") }
     if defaultSurface == "Contextual default" || defaultSurface == "Browse first" {
-      let names = [
-        "Home": "家中", "Work": "工作场所", "School": "学校", "Station": "车站",
-        "Airport": "机场", "Cafe": "咖啡馆", "Restaurant": "餐厅", "Waiting": "等待时",
-        "Waiting for Food": "等餐时", "Travel": "旅行中", "Hotel": "酒店", "Night": "夜晚",
-        "Nature Nearby": "附近有自然", "Familiar Place": "熟悉的地方", "Daylight": "白天",
-        "Public Space": "公共空间", "Safe Walking Area": "安全步行区域",
-      ]
-      let contexts = context.filter { $0 != "Anywhere" }.map { names[$0] ?? $0 }
+      let contexts = context.filter { $0 != "Anywhere" }.compactMap { Self.contextNames[$0] }
       if !contexts.isEmpty { result.append("适用情境：" + contexts.joined(separator: " / ")) }
     }
     return result

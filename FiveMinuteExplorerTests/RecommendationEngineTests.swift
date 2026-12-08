@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import FiveMinuteExplorer
@@ -43,6 +44,21 @@ struct RecommendationEngineTests {
     let exhausted = RecommendationContext(
       contextProfile: .home, latestSeedIDs: [2], recentSeedIDs: [2], randomSeed: 9)
     #expect(engine.recommend(from: [universal, transit], context: exhausted)?.quest.id == 2)
+  }
+
+  @Test func votesChangeRankingOnlyAmongEligibleQuests() {
+    let first = makeQuest(id: 1, world: "Seeing")
+    let other = makeQuest(id: 2, world: "Hearing")
+    let ineligible = makeQuest(id: 3, world: "Hearing", safety: ["DaylightOnly"])
+    let choices = [first, other, ineligible]
+    for (votes, expected) in [([String: Int](), 1), (["Hearing": 1], 2),
+      (["Seeing": -1], 2), (["Hearing": -1], 1)] {
+      let result = engine.recommend(from: choices, context: RecommendationContext(
+        worldTaste: votes, randomSeed: 9))
+      #expect(result?.quest.id == expected)
+    }
+    #expect(engine.recommend(from: [ineligible], context: RecommendationContext(
+      worldTaste: ["Hearing": 10], randomSeed: 9)) == nil)
   }
 
   @Test func singleChoiceNeverRecordsSerendipity() {
@@ -210,6 +226,17 @@ struct RecommendationEngineTests {
     )
 
     #expect(result?.quest.id == 2)
+  }
+
+  @Test func lastResortChoosesOlderOfLastTwoEligibleSeeds() {
+    let new = makeQuest(id: 1)
+    let old = makeQuest(id: 2)
+    let blocked = makeQuest(id: 3, safety: ["DaylightOnly"])
+    let context = RecommendationContext(
+      lastServedAt: [1: Date(timeIntervalSince1970: 50), 2: Date(timeIntervalSince1970: 40)],
+      latestSeedIDs: [1, 2], recentSeedIDs: [1, 2, 3], randomSeed: 9)
+    let result = engine.recommend(from: [new, old, blocked], context: context)
+    #expect(result?.quest.id == 2 && result?.fallbackLevel == 3)
   }
 
   @Test func fallbackNeverRelaxesSafety() {

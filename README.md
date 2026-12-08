@@ -1,18 +1,16 @@
-# Five-Minute Explorer / 5分钟探索
+# 5分钟探索 · Five-Minute Explorer
 
-A five-minute real-world attention tool: choose one small Quest, then put the phone away. It is not a feed.
+打开 App，读一张探索卡，再收起手机留意周围。可以按心情换一张、按主题或情境浏览，也可以用中文关键词搜索，把喜欢的卡片收藏到本机。
 
-Current status: **Prototype V0 / pre-TestFlight**, pending independent review and device testing. The 580-Quest catalog is bundled; session state and event records stay locally on the device. V0 has no location, weather, AI, account, backend, or cloud integration.
+这是一个离线 iPhone 应用，支持 iOS 18.0 及以上版本和竖屏。目录内有 580 条经过整理的记录，其中 572 条可浏览，8 条实验内容不对用户展示。应用不要求账号或定位。推荐偏好、收藏、当前探索和使用记录均保存在设备上。
 
-Open `FiveMinuteExplorer.xcodeproj` with Xcode 26.6 and select the shared `FiveMinuteExplorer` scheme. The app supports iPhone on iOS 18.0+, portrait only; the current test targets require an iOS 26.5+ simulator.
+在 Xcode 中打开 `FiveMinuteExplorer.xcodeproj`，运行共享方案 `FiveMinuteExplorer`。自动化测试目标需要 iOS 26.5 或更新的模拟器。
 
 ```bash
 python3 scripts/verify-static.py
+python3 scripts/test-automation.py
 scripts/ci-ios.sh
-# Focused large-text / Useful Exit smoke in addition to normal validation:
 scripts/ci-ios.sh --full-qa
 ```
 
-Source and bundled resources live in `FiveMinuteExplorer/`; unit/Store tests and UI tests have their own target directories. `scripts/` contains shared CI and release checks; `.github/workflows/` provides normal public CI and manual Full QA. The audited XLSX and original Prototype ZIP are retained as reference assets.
-
-See [Release SOP](docs/RELEASE_SOP.md) for CI and release gates, and [repository settings handoff](docs/REPOSITORY_SETTINGS.md) for recommended post-merge settings. GitHub CI validates unsigned code; Xcode Cloud handles signing and distribution. No TestFlight tag before independent review.
+Full QA 额外覆盖搜索、收藏、退出后恢复、大字号和后台停留后返回的反馈流程。原始任务表与原型包保留作对照。签名与发布流程见 [Release SOP](docs/RELEASE_SOP.md)。

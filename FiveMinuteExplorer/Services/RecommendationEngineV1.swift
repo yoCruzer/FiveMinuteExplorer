@@ -14,6 +14,7 @@ struct RecommendationContext: Sendable {
   var avoidedWorlds: Set<String> = []
   var avoidContextSpecific = false
   var maximumCognitiveLoad: String?
+  var worldTaste: [String: Int] = [:]
   var randomSeed: UInt64
 }
 
@@ -83,16 +84,13 @@ struct RecommendationEngineV1: QuestRecommending {
 
     let ranked = candidates.map { quest -> ScoredCandidate in
       let components = scoreComponents(for: quest, context: context)
-      return ScoredCandidate(quest: quest, components: components)
+      let compatibility = context.contextProfile.map {
+        QuestMatchingPolicy.contextCompatibility(quest, profile: $0).rawValue
+      } ?? 0
+      return ScoredCandidate(quest: quest, components: components, compatibility: compatibility)
     }
     .sorted {
-      if let profile = context.contextProfile {
-        let lhs = QuestMatchingPolicy.contextCompatibility($0.quest, profile: profile)
-        let rhs = QuestMatchingPolicy.contextCompatibility($1.quest, profile: profile)
-        // Explicit place intent precedes softer editorial/state scoring. Universal
-        // content remains available for cooldown fallback and controlled serendipity.
-        if lhs != rhs { return lhs.rawValue > rhs.rawValue }
-      }
+      if $0.compatibility != $1.compatibility { return $0.compatibility > $1.compatibility }
       if $0.total == $1.total { return $0.quest.id < $1.quest.id }
       return $0.total > $1.total
     }
@@ -101,7 +99,7 @@ struct RecommendationEngineV1: QuestRecommending {
 
     var generator = SeededRandomNumberGenerator(seed: context.randomSeed)
     let usedSerendipity = generator.nextUnitInterval() < configuration.guardrails.serendipityRate
-      && Set(ranked.map { $0.quest.id }).count > 1
+      && ranked.count > 1
     let poolCount = min(usedSerendipity ? 12 : 1, ranked.count)
     let chosenIndex = Int(generator.next() % UInt64(poolCount))
     let chosen = ranked[chosenIndex]
@@ -232,7 +230,10 @@ struct RecommendationEngineV1: QuestRecommending {
       novelty: novelty * weights.novelty * 100,
       diversity: diversity * weights.diversityCorrection * 100,
       context: contextFit * weights.contextConfidence * 100,
-      worldExposure: worldExposure
+      worldExposure: worldExposure,
+      // A vote nudges related quests without becoming a hard exclusion.
+      taste: Double(min(2, max(-2, context.worldTaste[quest.world, default: 0])))
+        / 2 * weights.personalTaste * 100
     )
   }
 
@@ -250,6 +251,7 @@ struct RecommendationEngineV1: QuestRecommending {
 private struct ScoredCandidate {
   let quest: QuestDefinition
   let components: ScoreComponents
+  let compatibility: Int
   var total: Double { components.total }
   var summary: String { components.summary }
 }
@@ -261,19 +263,21 @@ private struct ScoreComponents {
   let diversity: Double
   let context: Double
   let worldExposure: Double
+  let taste: Double
 
   var total: Double {
-    state + editorial + novelty + diversity + context + worldExposure
+    state + editorial + novelty + diversity + context + worldExposure + taste
   }
 
   var summary: String {
     String(
-      format: "状态 %.1f · 编辑 %.1f · 新鲜度 %.1f · 多样性 %.1f · 情境 %.1f",
+      format: "状态 %.1f · 编辑 %.1f · 新鲜度 %.1f · 多样性 %.1f · 情境 %.1f · 偏好 %.1f",
       state,
       editorial,
       novelty,
       diversity,
-      context
+      context,
+      taste
     )
   }
 }

@@ -2,120 +2,121 @@ import SwiftUI
 
 struct ExploreView: View {
   @Environment(\.dismiss) private var dismiss
+  @EnvironmentObject private var savedQuests: SavedQuestLibrary
   let quests: [QuestDefinition]
   let onSelect: (QuestDefinition, String, String) -> Void
+  @State private var index: QuestLibraryIndex?
+  @State private var query = ""
 
   var body: some View {
     NavigationStack {
-      List {
-        categorySection("此刻想要什么？", shelves: stateShelves)
-        categorySection("换一种方式看世界", shelves: worldShelves)
-        categorySection("你现在在哪？", shelves: contextShelves)
+      Group {
+        if let index {
+          if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            List {
+              Section {
+                NavigationLink {
+                  let saved = index.saved(savedQuests.ids)
+                  if saved.isEmpty {
+                    ContentUnavailableView("还没有收藏", systemImage: "bookmark",
+                      description: Text("在探索卡片上轻点书签，就能在这里找回来。"))
+                  } else {
+                    questList(saved, title: "我的收藏", source: "explore_saved", detail: "saved")
+                  }
+                } label: {
+                  shelfLabel("我的收藏", icon: "bookmark", count: index.saved(savedQuests.ids).count)
+                }
+                .accessibilityIdentifier("library-saved")
+              }
+              shelves("此刻想要什么？", index.states)
+              shelves("换一种方式看世界", index.worlds)
+              shelves("你现在在哪？", index.contexts)
+            }
+          } else {
+            let matches = index.results(for: query)
+            if matches.isEmpty {
+              ContentUnavailableView {
+                Label("没有找到相关探索", systemImage: "magnifyingglass")
+              } description: {
+                Text("试试“声音”“颜色”或“在家”。")
+              } actions: {
+                Button("清除搜索") { query = "" }
+              }
+            } else {
+              List {
+                Section("找到 \(matches.count) 条探索") {
+                  rows(matches, source: "explore_search", detail: "search")
+                }
+              }
+              .scrollDismissesKeyboard(.immediately)
+            }
+          }
+        } else {
+          ProgressView("正在打开目录")
+        }
       }
+      .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                  prompt: "搜索主题、场景或关键词")
       .navigationTitle("探索更多")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .topBarTrailing) {
-          Button("完成") { dismiss() }
-        }
+        ToolbarItem(placement: .topBarTrailing) { Button("完成") { dismiss() } }
       }
+      .task { if index == nil { index = QuestLibraryIndex(quests) } }
     }
   }
 
-  private func categorySection(_ title: String, shelves: [ExploreShelf]) -> some View {
+  @ViewBuilder private func rows(_ quests: [QuestDefinition], source: String, detail: String) -> some View {
+    ForEach(quests) { quest in
+      Button {
+        onSelect(quest, source, detail)
+        dismiss()
+      } label: {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(quest.title).font(.headline).foregroundStyle(.primary)
+          Text(quest.text).font(.subheadline).foregroundStyle(.secondary)
+          Text(([quest.localizedTime, quest.localizedMovement] + quest.requirementLabels).joined(separator: " · "))
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityIdentifier("library-quest-\(quest.id)")
+      .accessibilityHint("选择这条探索并返回主页")
+    }
+  }
+
+  private func questList(_ quests: [QuestDefinition], title: String, source: String, detail: String) -> some View {
+    List { rows(quests, source: source, detail: detail) }
+      .navigationTitle(title)
+      .navigationBarTitleDisplayMode(.inline)
+  }
+
+  private func shelves(_ title: String, _ shelves: [QuestLibraryIndex.Shelf]) -> some View {
     Section(title) {
       ForEach(shelves) { shelf in
-        NavigationLink(shelf.title) {
-          ShelfListView(shelf: shelf) { quest in
-            onSelect(quest, shelf.source, shelf.sourceDetail)
-            dismiss()
-          }
-        }
-        .frame(minHeight: 44)
-      }
-    }
-  }
-
-  private var visibleQuests: [QuestDefinition] {
-    QuestMatchingPolicy.libraryQuests(quests)
-  }
-
-  private var stateShelves: [ExploreShelf] {
-    ExplorerState.allCases.map { state in
-      ExploreShelf(
-        title: state.title, source: "explore_state", sourceDetail: state.sourceDetail,
-        quests: visibleQuests.filter { QuestMatchingPolicy.stateFit($0, state: state) >= 0.75 })
-    } + [
-      ExploreShelf(
-        title: "有点怪", source: "explore_state", sourceDetail: "weird",
-        quests: visibleQuests.filter { $0.moods.contains("Weird") }),
-      ExploreShelf(
-        title: "想创造 / 拍照", source: "explore_state", sourceDetail: "create",
-        quests: visibleQuests.filter { $0.world == "Imagine & Create" }),
-    ]
-  }
-
-  private var worldShelves: [ExploreShelf] {
-    WorldPresentation.ordered.map { world in
-      ExploreShelf(
-        title: WorldPresentation.title(for: world), source: "explore_world",
-        sourceDetail: world, quests: visibleQuests.filter { $0.world == world })
-    }
-  }
-
-  private var contextShelves: [ExploreShelf] {
-    ContextProfile.allCases.compactMap { profile in
-      let matches = visibleQuests.filter(profile.matches)
-      guard !matches.isEmpty else { return nil }
-      return ExploreShelf(
-        title: profile.title, source: "explore_context",
-        sourceDetail: profile.rawValue, quests: matches)
-    }
-  }
-}
-
-private struct ExploreShelf: Identifiable {
-  let title: String
-  let source: String
-  let sourceDetail: String
-  let quests: [QuestDefinition]
-  var id: String { "\(source):\(sourceDetail)" }
-}
-
-private struct ShelfListView: View {
-  let shelf: ExploreShelf
-  let onSelect: (QuestDefinition) -> Void
-  @State private var visibleCount = 10
-
-  var body: some View {
-    List {
-      ForEach(shelf.quests.prefix(visibleCount)) { quest in
-        Button {
-          onSelect(quest)
+        NavigationLink {
+          questList(shelf.quests, title: shelf.title, source: shelf.source, detail: shelf.detail)
         } label: {
-          VStack(alignment: .leading, spacing: 8) {
-            Text(quest.title).font(.headline).foregroundStyle(.primary)
-            Text(quest.text).font(.subheadline).foregroundStyle(.secondary)
-            Text("\(quest.localizedTime) · \(quest.localizedMovement)")
-              .font(.caption).foregroundStyle(.secondary)
-            if !quest.requirementLabels.isEmpty {
-              Text(quest.requirementLabels.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary)
-            }
-          }
-          .fixedSize(horizontal: false, vertical: true)
-          .padding(.vertical, 8)
+          shelfLabel(shelf.title, icon: shelf.symbol, count: shelf.quests.count)
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("library-quest-\(quest.id)")
-        .accessibilityHint("选择后返回主页并专注这条 Quest")
-      }
-      if visibleCount < shelf.quests.count {
-        Button("显示更多") { visibleCount += 10 }
-          .frame(minHeight: 44)
+        .accessibilityIdentifier("shelf-" + shelf.id)
       }
     }
-    .navigationTitle(shelf.title)
-    .navigationBarTitleDisplayMode(.inline)
+  }
+
+  private func shelfLabel(_ title: String, icon: String, count: Int) -> some View {
+    HStack {
+      Label(title, systemImage: icon)
+      Spacer()
+      Text(count, format: .number).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+    }
+    .frame(minHeight: 44)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(title)
+    .accessibilityValue("\(count) 条探索")
   }
 }

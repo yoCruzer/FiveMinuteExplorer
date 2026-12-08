@@ -52,6 +52,63 @@ struct ExplorerStoreTests {
     try context.fetch(FetchDescriptor<QuestEventRecord>()).filter { $0.type == type.rawValue }
   }
 
+  @Test func localTasteIsIdempotentReversibleAndSurvivesColdLaunch() throws {
+    let (store, context, persistence) = try fixture()
+    #expect(store.currentTaste == nil)
+    store.recordTaste(more: true)
+    store.recordTaste(more: true)
+    #expect(store.currentTaste == true)
+    #expect(try events(context, .moreLikeThis).count == 1)
+    store.recordTaste(more: false)
+    let cold = ExplorerStore(modelContext: context, persistence: persistence, clock: { now })
+    cold.startIfNeeded(now: now)
+    #expect(cold.currentQuest == store.currentQuest && cold.currentTaste == false)
+    cold.recordTaste(more: false)
+    #expect(try events(context, .lessLikeThis).count == 1)
+  }
+
+  @Test func upgradesEarlierPreferenceEventsWithoutModifyingThem() throws {
+    let (store, context, persistence) = try fixture()
+    let quest = try #require(store.currentQuest)
+    context.insert(QuestEventRecord(timestamp: now, type: .moreLikeThis, quest: quest))
+    context.insert(QuestEventRecord(timestamp: now.addingTimeInterval(3), type: .lessLikeThis, quest: quest))
+    try context.save()
+    persistence.tastes = nil
+    let reopened = ExplorerStore(modelContext: context, persistence: persistence)
+    #expect(reopened.currentTaste == false)
+    #expect(persistence.tastes?[quest.id] == false)
+    #expect(try events(context, .moreLikeThis).count == 1)
+    #expect(try events(context, .lessLikeThis).count == 1)
+  }
+
+  @Test func staleSkipSheetCannotMutateNewSession() throws {
+    let (store, context, persistence) = try fixture()
+    for _ in 0..<3 { store.skipCurrent() }
+    let oldSession = persistence.load()?.sessionID
+    store.appDidEnterBackground(now: now)
+    store.appDidBecomeActive(now: now.addingTimeInterval(1900))
+    let replacement = try #require(store.currentQuest)
+    #expect(!store.isSkipHelpPresented && oldSession != persistence.load()?.sessionID)
+    store.resolvePendingSkip(reason: .notNow)
+    store.skipHelpDidDismiss()
+    #expect(store.currentQuest == replacement && store.selectedState == nil)
+    #expect(try events(context, .skipReasonSelected).isEmpty)
+  }
+
+  @Test func dismissingLibraryAfterThirdSkipRecoversExactlyOnce() throws {
+    let (store, context, _) = try fixture()
+    for _ in 0..<3 { store.skipCurrent() }
+    store.openExploreFromSkip()
+    store.skipHelpDidDismiss()
+    #expect(store.isExplorePresented && store.currentQuest == nil)
+    let served = try events(context, .questServed).count
+    store.isExplorePresented = false
+    store.exploreDidDismiss()
+    store.exploreDidDismiss()
+    #expect(store.selectedState == .doNothing && store.currentQuest != nil)
+    #expect(try events(context, .questServed).count == served + 1)
+  }
+
   @Test func warmResumeDoesNotServeAgain() throws {
     let (store, context, persistence) = try fixture()
     let quest = store.currentQuest
@@ -73,6 +130,7 @@ struct ExplorerStoreTests {
     store.appDidBecomeActive(now: now.addingTimeInterval(1900))
     #expect(persistence.load()?.sessionID != session)
     #expect(store.isFeedbackPresented)
+    #expect(store.reflectionQuest?.id == seed)
     store.feedbackPromptDidAppear()
     store.feedbackPromptDidAppear()
     store.submitFeedback(.yes)
@@ -158,9 +216,62 @@ struct ExplorerStoreTests {
     }
   }
 
-  @Test func failedExportDoesNotLogSuccess() throws {
+  @Test func erasureClearsHistoryPreferencesAndOwnedExportsAcrossLaunches() async throws {
+    let (_, context, persistence) = try fixture()
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let unrelated = root.appendingPathComponent("keep.json")
+    try Data([42]).write(to: unrelated)
+    let store = ExplorerStore(modelContext: context, persistence: persistence, exportDirectory: root, clock: { now })
+    store.startIfNeeded(now: now)
+    store.recordTaste(more: true)
+    store.selectState(.calm)
+    await store.exportEvents(now: now)
+    let first = try #require(store.exportURL)
+    await store.exportEvents(now: now)
+    let second = try #require(store.exportURL)
+    try store.eraseLocalHistory()
+    #expect(!store.hasSeenIntro && store.recentEvents.isEmpty && store.exportURL == nil)
+    #expect(!FileManager.default.fileExists(atPath: first.path) && !FileManager.default.fileExists(atPath: second.path))
+    #expect(try Data(contentsOf: unrelated) == Data([42]))
+    #expect(try context.fetchCount(FetchDescriptor<QuestEventRecord>()) == 0)
+    #expect(persistence.load() == nil && persistence.tastes == nil)
+    let reopened = ExplorerStore(modelContext: ModelContext(context.container), persistence: persistence, clock: { now })
+    #expect(reopened.currentTaste == nil && reopened.currentQuest == nil && !reopened.hasSeenIntro)
+    reopened.completeIntro(now: now)
+    #expect(reopened.currentQuest != nil && reopened.currentTaste == nil)
+  }
+
+  @Test func failedErasureRetainsPreferencesAndEvents() throws {
+    let (_, context, persistence) = try fixture()
+    let missing = URL(fileURLWithPath: "/missing-\(UUID())/directory")
+    let store = ExplorerStore(modelContext: context, persistence: persistence, exportDirectory: missing, clock: { now })
+    store.recordTaste(more: true)
+    let before = try context.fetchCount(FetchDescriptor<QuestEventRecord>())
+    #expect(throws: (any Error).self) { try store.eraseLocalHistory() }
+    #expect(store.hasSeenIntro && store.currentTaste == true && persistence.load() != nil)
+    #expect(try context.fetchCount(FetchDescriptor<QuestEventRecord>()) == before)
+  }
+
+  @Test func repeatedExportsInOneSecondKeepIndependentFiles() async throws {
+    let (store, _, _) = try fixture()
+    await store.exportEvents(now: now)
+    let first = try #require(store.exportURL)
+    defer { try? FileManager.default.removeItem(at: first) }
+    let original = try Data(contentsOf: first)
+    store.recordTaste(more: true)
+    await store.exportEvents(now: now)
+    let second = try #require(store.exportURL)
+    defer { try? FileManager.default.removeItem(at: second) }
+    #expect(first != second)
+    #expect(try Data(contentsOf: first) == original)
+    #expect(try Data(contentsOf: second) != original)
+  }
+
+  @Test func failedExportDoesNotLogSuccess() async throws {
     let (store, context, _) = try fixture()
-    store.exportEvents(directory: URL(fileURLWithPath: "/missing-\(UUID())/directory"))
+    await store.exportEvents(directory: URL(fileURLWithPath: "/missing-\(UUID())/directory"))
     #expect(store.exportError != nil)
     #expect(try events(context, .eventLogExported).isEmpty)
   }
@@ -276,7 +387,7 @@ struct ExplorerStoreTests {
     #expect(try events(context, .questServed).count == 2)
   }
 
-  @Test func exportRetainsIdentitySourcesAndAttentionMetrics() throws {
+  @Test func exportRetainsIdentitySourcesAndAttentionMetrics() async throws {
     let (store, context, _) = try fixture()
     let quest = try #require(store.currentQuest)
     store.selectFromLibrary(quest, source: "explore_state", sourceDetail: "listen")
@@ -287,7 +398,7 @@ struct ExplorerStoreTests {
     #expect(try events(context, .attentionShiftPromptShown).isEmpty)
     store.feedbackPromptDidAppear()
     store.submitFeedback(.notTried)
-    store.exportEvents(now: now)
+    await store.exportEvents(now: now)
     let url = try #require(store.exportURL)
     defer { try? FileManager.default.removeItem(at: url) }
     let decoder = JSONDecoder()

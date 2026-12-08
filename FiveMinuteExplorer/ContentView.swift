@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
   @ObservedObject var store: ExplorerStore
+  @ObservedObject var savedQuests: SavedQuestLibrary
   @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
@@ -21,7 +22,7 @@ struct ContentView: View {
       @unknown default: break
       }
     }
-    .sheet(isPresented: $store.isExplorePresented, onDismiss: store.presentFeedbackIfPossible) {
+    .sheet(isPresented: $store.isExplorePresented, onDismiss: store.exploreDidDismiss) {
       ExploreView(quests: store.quests, onSelect: store.selectFromLibrary)
     }
     .sheet(isPresented: $store.isLabPresented, onDismiss: store.presentFeedbackIfPossible) {
@@ -42,6 +43,7 @@ struct ContentView: View {
         .presentationDetents([.medium, .large])
         .onAppear { store.feedbackPromptDidAppear() }
     }
+    .environmentObject(savedQuests)
   }
 }
 
@@ -50,29 +52,40 @@ private struct IntroView: View {
 
   var body: some View {
     ScrollView {
-      VStack(spacing: 28) {
-        VStack(alignment: .leading, spacing: 20) {
-          Image(systemName: "eye")
-            .font(.title)
-            .foregroundStyle(.tint)
-            .accessibilityHidden(true)
-          Text("给我 5 分钟，让我重新看见这里")
-            .font(.largeTitle.weight(.semibold))
-          VStack(alignment: .leading, spacing: 12) {
-            Text("打开，拿到一个现实世界的小任务。")
-            Text("读完就可以把手机收起来。")
-            Text("不用打卡，也不需要证明完成。")
-          }
-          .foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: 24) {
+        ZStack(alignment: .bottomLeading) {
+          LinearGradient(colors: [FieldStyle.deepBlue, FieldStyle.blue], startPoint: .bottomLeading, endPoint: .topTrailing)
+          FlightPathArt()
+          Label("5分钟探索", systemImage: "viewfinder")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(20)
         }
-        .frame(maxWidth: 520, alignment: .leading)
-        Button("开始探索", action: onStart)
-          .buttonStyle(.borderedProminent)
-          .controlSize(.large)
-          .frame(maxWidth: .infinity)
-          .accessibilityHint("开始并获得第一条 Quest")
+        .frame(height: 146)
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .accessibilityHidden(true)
+        Text("给我 5 分钟，让我重新看见这里")
+          .font(.largeTitle.bold())
+          .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 16) {
+          Label("抽一张探索卡，留意身边的一点细节。", systemImage: "rectangle.portrait.on.rectangle.portrait")
+          Label("读完就收起手机，按自己的节奏试试。", systemImage: "eye")
+          Label("合心意的卡片可以收藏，随时再看。", systemImage: "bookmark")
+        }
+        .font(.body)
+        .foregroundStyle(.secondary)
+        Button(action: onStart) {
+          Label("开始探索", systemImage: "arrow.right")
+            .font(.headline)
+            .frame(maxWidth: .infinity, minHeight: 42)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .accessibilityHint("翻开第一张探索卡")
       }
-      .padding(28)
+      .frame(maxWidth: 520, alignment: .leading)
+      .padding(24)
+      .frame(maxWidth: .infinity)
     }
   }
 }
@@ -84,7 +97,14 @@ private struct FeedbackPromptView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 22) {
         HStack(alignment: .top) {
-          Text("刚才那条有没有让你注意到本来不会注意的东西？")
+          VStack(alignment: .leading, spacing: 8) {
+            if let quest = store.reflectionQuest {
+              Text(quest.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            }
+            Text("刚才有没有留意到平时会错过的东西？")
+          }
             .font(.title3.weight(.semibold))
           Spacer()
           Button {
@@ -97,13 +117,15 @@ private struct FeedbackPromptView: View {
         }
         VStack(spacing: 12) {
           ForEach([FeedbackValue.yes, .no, .notTried], id: \.rawValue) { value in
-            Button(value.title) { store.submitFeedback(value) }
+            Button { store.submitFeedback(value) } label: {
+              Text(value.title).frame(maxWidth: .infinity, minHeight: 28)
+            }
               .buttonStyle(.bordered)
               .controlSize(.large)
               .frame(maxWidth: .infinity)
           }
         }
-        Text("这不是完成打卡，只帮助我们理解这条 Quest 有没有带来注意力转移。")
+        Text("随时可以跳过。回答只保存在这台设备上。")
           .font(.footnote)
           .foregroundStyle(.secondary)
       }
