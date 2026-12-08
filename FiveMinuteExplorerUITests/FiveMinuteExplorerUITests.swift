@@ -149,6 +149,13 @@ final class FiveMinuteExplorerUITests: XCTestCase {
         quest.tap()
         XCTAssertTrue(app.staticTexts["quest-title"].waitForExistence(timeout: 5))
         XCUIDevice.shared.press(.home)
+        // A busy simulator can acknowledge Home long before the app leaves the foreground.
+        // Start the real absence only after the OS reports a background state.
+        guard app.wait(for: .runningBackground, timeout: 5)
+                || app.wait(for: .runningBackgroundSuspended, timeout: 45)
+                || app.state == .runningBackground else {
+            return XCTFail("Expected the app to enter the background, got \(app.state)")
+        }
         Thread.sleep(forTimeInterval: 65)
         app.activate()
         let dismiss = app.buttons["暂不回答"]
