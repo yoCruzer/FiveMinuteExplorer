@@ -2,170 +2,217 @@ import SwiftUI
 
 struct HomeView: View {
   @ObservedObject var store: ExplorerStore
+  @EnvironmentObject private var savedQuests: SavedQuestLibrary
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    VStack(spacing: 0) {
-      stateSelector
-      if let profile = store.contextProfile {
-        Button {
-          store.selectContext(nil)
-        } label: {
-          Label("\(profile.title) · 清除", systemImage: "xmark.circle")
-            .font(.footnote)
-            .frame(minHeight: 44)
-        }
-      }
-      Group {
-        if let quest = store.currentQuest {
-          ScrollView {
-            QuestCard(
-              quest: quest,
-              onMore: { store.recordTaste(more: true) },
-              onLess: { store.recordTaste(more: false) }
-            )
-            .padding(.horizontal, 20)
-            .padding(.vertical, 18)
+    ScrollViewReader { scroller in
+      ScrollView {
+        VStack(alignment: .leading, spacing: 24) {
+          if let quest = store.currentQuest {
+            QuestCard(quest: quest, saved: savedQuests.ids.contains(quest.id),
+                      onSave: { savedQuests.toggle(quest.id) })
+              .id("current-card-top")
+            HStack {
+              Button { store.skipCurrent() } label: {
+                Label("不适合我", systemImage: "arrow.triangle.2.circlepath")
+                  .padding(.horizontal, 8)
+                  .frame(minHeight: 44)
+              }
+              .buttonStyle(.bordered)
+              .buttonBorderShape(.capsule)
+              .accessibilityHint("换一张探索卡")
+              Spacer(minLength: 8)
+              Menu {
+                Button { store.recordTaste(more: true) } label: {
+                  Label("这类不错", systemImage: store.currentTaste == true ? "checkmark" : "hand.thumbsup")
+                }
+                Button { store.recordTaste(more: false) } label: {
+                  Label("这类不适合我", systemImage: store.currentTaste == false ? "checkmark" : "hand.thumbsdown")
+                }
+              } label: {
+                Image(systemName: store.currentTaste.map { $0 ? "hand.thumbsup.fill" : "hand.thumbsdown.fill" } ?? "slider.horizontal.3")
+                  .frame(width: 44, height: 44)
+                  .background(Color(uiColor: .secondarySystemGroupedBackground), in: Circle())
+              }
+              .accessibilityLabel("调整这类探索的推荐")
+              .accessibilityIdentifier("quest-taste")
+            }
+          } else if store.catalogError != nil {
+            ContentUnavailableView("探索卡暂时未能载入", systemImage: "book.closed",
+                                   description: Text("请重新打开应用。如果仍然无法载入，可以在首页的使用说明中查看诊断信息。"))
+          } else {
+            ContentUnavailableView("换个方向看看", systemImage: "paperplane",
+                                   description: Text("试试下方的另一种状态，也可以打开探索目录自己挑选。"))
           }
-        } else if store.catalogError != nil {
-          CatalogUnavailableView()
-        } else {
-          ContentUnavailableView(
-            store.recommendationUnavailable ? "暂时没有合适的 Quest" : "可以先停一下",
-            systemImage: "pause.circle",
-            description: Text("可以换个状态，或从探索目录里选一条。详细信息在 Lab 中。"))
+
+          VStack(alignment: .leading, spacing: 8) {
+            Text("此刻想做什么？")
+              .font(.headline)
+              .accessibilityAddTraits(.isHeader)
+            ScrollView(.horizontal, showsIndicators: true) {
+              HStack(spacing: 8) {
+                stateChip("随便一个", state: nil)
+                ForEach(ExplorerState.allCases) { state in stateChip(state.title, state: state) }
+              }
+              .padding(.vertical, 3)
+            }
+            if let profile = store.contextProfile {
+              Button { store.selectContext(nil) } label: {
+                Label("\(profile.title) · 清除情境", systemImage: "xmark.circle")
+                  .font(.subheadline)
+                  .frame(minHeight: 44)
+              }
+            }
+          }
+        }
+        .frame(maxWidth: 560, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 28)
+        .frame(maxWidth: .infinity)
+      }
+      .onChange(of: store.currentQuest?.id) { _, newID in
+        guard newID != nil else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+          scroller.scrollTo("current-card-top", anchor: .top)
         }
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-      VStack(spacing: 10) {
-        Button("不适合我") { store.skipCurrent() }
-          .buttonStyle(.bordered)
-          .controlSize(.large)
-          .frame(maxWidth: .infinity)
-          .disabled(store.currentQuest == nil)
-          .accessibilityHint("换一条 Quest；连续跳过后会询问原因")
-        Button("探索更多") { store.isExplorePresented = true }
-          .buttonStyle(.plain)
-          .foregroundStyle(.secondary)
-          .controlSize(.large)
-          .frame(maxWidth: .infinity, minHeight: 44)
-          .disabled(store.quests.isEmpty)
-      }
-      .padding(.horizontal, 20)
-      .padding(.bottom, 18)
     }
+    .background(Color(uiColor: .systemGroupedBackground))
     .navigationTitle("5分钟探索")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
+      ToolbarItem(placement: .topBarLeading) {
+        Button { store.isLabPresented = true } label: {
+          Image(systemName: "info.circle")
+        }
+        .accessibilityLabel("使用说明与数据")
+        .accessibilityIdentifier("app-info")
+      }
       ToolbarItem(placement: .topBarTrailing) {
-        Menu {
-          Button("Lab", systemImage: "wrench.and.screwdriver") {
-            store.isLabPresented = true
+        Button { store.isExplorePresented = true } label: {
+          if typeSize.isAccessibilitySize {
+            Image(systemName: "books.vertical")
+          } else {
+            HStack(spacing: 5) {
+              Image(systemName: "books.vertical")
+              Text("探索更多").fixedSize()
+            }
           }
-        } label: {
-          Image(systemName: "ellipsis.circle")
         }
-        .accessibilityLabel("更多选项")
+        .accessibilityLabel("探索更多")
+        .disabled(store.quests.isEmpty)
       }
     }
   }
 
-  private var stateSelector: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 8) {
-        StateChip(title: "随便一个", isSelected: store.selectedState == nil) {
-          store.selectState(nil)
-        }
-        ForEach(ExplorerState.allCases) { state in
-          StateChip(title: state.title, isSelected: store.selectedState == state) {
-            store.selectState(state)
-          }
-        }
+  private func stateChip(_ title: String, state: ExplorerState?) -> some View {
+    let selected = store.selectedState == state
+    return Button { store.selectState(state) } label: {
+      HStack(spacing: 5) {
+        if selected { Image(systemName: "checkmark").font(.caption.bold()) }
+        Text(title).font(.subheadline.weight(selected ? .semibold : .regular))
       }
-      .padding(.horizontal, 20)
-      .padding(.vertical, 10)
+      .fixedSize()
+      .padding(.horizontal, 14)
+      .frame(minHeight: 44)
+      .background(selected ? FieldStyle.blue : Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+      .foregroundStyle(selected ? Color.white : Color.primary)
     }
-    .accessibilityLabel("当前状态")
-  }
-}
-
-private struct StateChip: View {
-  let title: String
-  let isSelected: Bool
-  let action: () -> Void
-
-  var body: some View {
-    Button(title, action: action)
-      .font(.subheadline.weight(isSelected ? .semibold : .regular))
-      .buttonStyle(.bordered)
-      .buttonBorderShape(.capsule)
-      .tint(isSelected ? .accentColor : .secondary)
-      .accessibilityAddTraits(isSelected ? .isSelected : [])
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }
 
 private struct QuestCard: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   let quest: QuestDefinition
-  let onMore: () -> Void
-  let onLess: () -> Void
+  let saved: Bool
+  let onSave: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 22) {
-      HStack(alignment: .top) {
-        Text(quest.title)
-          .font(.title.weight(.semibold))
-          .fixedSize(horizontal: false, vertical: true)
-        Spacer(minLength: 8)
-        Menu {
-          Button("这类不错", systemImage: "hand.thumbsup", action: onMore)
-          Button("这类不适合我", systemImage: "hand.thumbsdown", action: onLess)
-        } label: {
-          Image(systemName: "ellipsis")
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
+    VStack(alignment: .leading, spacing: 0) {
+      VStack(alignment: .leading, spacing: 10) {
+        if typeSize.isAccessibilitySize {
+          Text(WorldPresentation.title(for: quest.world))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+        } else {
+          Text("随身探索卡   /   \(String(format: "%03d", quest.id))")
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.84))
+          Label(WorldPresentation.title(for: quest.world), systemImage: FieldStyle.symbol(quest.world))
+            .font(.headline)
+            .foregroundStyle(.white)
         }
-        .accessibilityLabel("Quest 偏好")
       }
-      Text(quest.text)
-        .font(.title3)
-        .lineSpacing(5)
-        .fixedSize(horizontal: false, vertical: true)
-      VStack(alignment: .leading, spacing: 8) {
-        Label(quest.localizedTime, systemImage: "clock")
-        Label(quest.localizedMovement, systemImage: "figure.stand")
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(20)
+      .background(alignment: .trailing) {
+        if !typeSize.isAccessibilitySize {
+          GeometryReader { geo in
+            FlightPathArt()
+              .frame(width: geo.size.width * 0.39)
+              .frame(maxWidth: .infinity, alignment: .trailing)
+          }
+        }
       }
-      .font(.footnote)
-      .foregroundStyle(.secondary)
-      Text("读完就可以把手机收起来。")
-        .font(.footnote)
-        .foregroundStyle(.tertiary)
-      if !quest.requirementLabels.isEmpty {
-        Text(quest.requirementLabels.joined(separator: " · "))
-          .font(.footnote)
-          .foregroundStyle(.secondary)
+      .clipped()
+      .background(LinearGradient(colors: [FieldStyle.deepBlue, FieldStyle.blue], startPoint: .leading, endPoint: .trailing))
+      VStack(alignment: .leading, spacing: 18) {
+        Text(quest.title)
+          .font(.title.bold())
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityAddTraits(.isHeader)
+          .accessibilityIdentifier("quest-title")
+        Text(quest.text)
+          .font(.title3)
+          .lineSpacing(4)
+          .fixedSize(horizontal: false, vertical: true)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 18) { metadata }.fixedSize()
+          VStack(alignment: .leading, spacing: 7) { metadata }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        if !quest.requirementLabels.isEmpty {
+          Text(quest.requirementLabels.joined(separator: " · "))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+        if quest.movement != "Stay Here" {
+          Label("只在安全步行区域进行。请收起手机，不要为了探索过马路。", systemImage: "figure.walk")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+        Divider()
+        HStack(alignment: .center, spacing: 10) {
+          Text("读完就可以把手机收起来。")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          Button(action: onSave) {
+            Image(systemName: saved ? "bookmark.fill" : "bookmark")
+              .frame(width: 44, height: 44)
+              .background(Color.accentColor.opacity(0.09), in: Circle())
+          }
+          .accessibilityIdentifier("quest-bookmark")
+          .accessibilityLabel(saved ? "取消收藏" : "收藏这张探索卡")
+          .accessibilityHint("可在探索目录中查看收藏")
+          .sensoryFeedback(.selection, trigger: saved)
+        }
       }
-      if quest.movement != "Stay Here" {
-        Text("只在安全步行区域进行，不要为了 Quest 过马路，走动时请收起手机。")
-          .font(.footnote)
-          .foregroundStyle(.secondary)
-      }
+      .padding(20)
     }
-    .frame(maxWidth: 560, alignment: .leading)
-    .padding(24)
-    .background(
-      Color(uiColor: .secondarySystemBackground),
-      in: RoundedRectangle(cornerRadius: 22)
-    )
+    .background(Color(uiColor: .secondarySystemGroupedBackground))
+    .clipShape(RoundedRectangle(cornerRadius: 22))
+    .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1) }
   }
-}
 
-private struct CatalogUnavailableView: View {
-  var body: some View {
-    ContentUnavailableView {
-      Label("Quest 目录暂不可用", systemImage: "exclamationmark.triangle")
-    } description: {
-      Text("请稍后重试。详细信息可在 Lab 中查看。")
-    }
-    .padding()
+  @ViewBuilder private var metadata: some View {
+    Label(quest.localizedTime, systemImage: "clock")
+    Label(quest.localizedMovement, systemImage: "figure.stand")
   }
 }

@@ -47,6 +47,8 @@ xcodebuild "${common[@]}" build -configuration Release -destination 'generic/pla
 if [[ $full_qa == --full-qa ]]; then
   xcodebuild "${common[@]}" test -configuration Debug -destination "$destination" \
     -parallel-testing-enabled NO \
+    -only-testing:FiveMinuteExplorerUITests/FiveMinuteExplorerUITests/testPrivacyExportAndEraseConfirmation \
+    -only-testing:FiveMinuteExplorerUITests/FiveMinuteExplorerUITests/testBrowseSaveRestoreAndSearch \
     -only-testing:FiveMinuteExplorerUITests/FiveMinuteExplorerUITests/testStabilizationLargeTextFlow \
     -derivedDataPath "$run_dir/DerivedData-ui" -resultBundlePath "$run_dir/ui.xcresult" \
     2>&1 | tee "$run_dir/ui.log"

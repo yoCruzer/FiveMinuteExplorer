@@ -65,7 +65,7 @@ def verify():
                and "CA92.1" in p["NSPrivacyAccessedAPITypeReasons"]
                for p in privacy["NSPrivacyAccessedAPITypes"]), "UserDefaults reason"
     expected = {
-        "MARKETING_VERSION": "0.1.0", "CURRENT_PROJECT_VERSION": "1",
+        "MARKETING_VERSION": "1.0", "CURRENT_PROJECT_VERSION": "2",
         "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption": "NO", "TARGETED_DEVICE_FAMILY": "1",
         "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
         "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone": "UIInterfaceOrientationPortrait",

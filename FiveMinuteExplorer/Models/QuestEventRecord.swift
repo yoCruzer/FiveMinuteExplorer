@@ -69,7 +69,7 @@ final class QuestEventRecord {
   }
 }
 
-struct QuestEventExport: Codable {
+nonisolated struct QuestEventExport: Codable, Sendable {
   let id: UUID
   let timestamp: Date
   let type: String

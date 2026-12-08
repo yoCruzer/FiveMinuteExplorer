@@ -74,6 +74,9 @@ struct CatalogTests {
       #expect(worlds.contains(quest.world) && movements.contains(quest.movement))
       #expect(ranks.contains(quest.rank) && surfaces.contains(quest.defaultSurface))
     }
+    let contexts = Set(quests.flatMap(\.context))
+    #expect(contexts.isSubset(of: Set(QuestDefinition.contextNames.keys)),
+            "Untranslated catalog contexts: \(contexts.subtracting(QuestDefinition.contextNames.keys))")
     let visible = QuestMatchingPolicy.libraryQuests(quests)
     #expect(
       visible.allSatisfy { $0.rank != "Experimental" && $0.defaultSurface != "Experimental only" })
