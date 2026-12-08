@@ -11,7 +11,7 @@
 
 No TestFlight tag before independent review. Neither release script merges or uploads to App Store Connect. Normal CI has read-only permissions, no secrets and no signing; Xcode Cloud remains the signing/distribution system. Public CI uses standard `ubuntu-latest` and `macos-26` runners.
 
-Normal CI runs focused unit/Store tests, a fresh Simulator Debug build, and an unsigned generic iOS Release build through `scripts/ci-ios.sh`. Full QA adds only `testStabilizationLargeTextFlow`, including its intentional approximately 65-second Useful Exit wait; the default launch-performance test is excluded. Each stage has fresh DerivedData.
+Normal CI runs focused unit/Store tests, a fresh Simulator Debug build, and an unsigned generic iOS Release build through `scripts/ci-ios.sh`. Full QA also tests browsing, saving, relaunching and searching (`testBrowseSaveRestoreAndSearch`), privacy, export and confirmation before erasure (`testPrivacyExportAndEraseConfirmation`), and large text with a real 65-second background/return (`testStabilizationLargeTextFlow`). Launch-performance measurements are run separately. Each stage has fresh DerivedData.
 
 For a failure, inspect `gh run view RUN_ID --log-failed` or the Actions job log. Download the failure artifact from the run page (or `gh run download RUN_ID`); raw logs and `.xcresult` bundles are retained for 7 days, only on failure. Open `.xcresult` with Xcode. Local logs are under `.ci-artifacts/run.*`; these outputs are ignored and should not be committed.
 

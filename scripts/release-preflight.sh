@@ -4,7 +4,7 @@ fail() { echo "Preflight blocked: $*" >&2; exit 1; }
 [[ $# == 2 ]] || fail 'Usage: release-preflight.sh VERSION BUILD'
 version=$1
 build=$2
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $build =~ ^[1-9][0-9]*$ ]] || fail 'Invalid version/build'
+[[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ && $build =~ ^[1-9][0-9]*$ ]] || fail 'Invalid version/build'
 cd "$(dirname "$0")/.."
 [[ $(git branch --show-current) == main ]] || fail 'Must run on merged main after independent review'
 [[ -z $(git status --porcelain) ]] || fail 'Worktree must be clean'

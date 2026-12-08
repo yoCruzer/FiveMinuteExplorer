@@ -42,7 +42,9 @@ class ReleaseGateTests(unittest.TestCase):
             shutil.copy2(ROOT / "scripts" / name, scripts / name)
         # The real static guard is tested separately; isolate only release orchestration.
         (scripts / "verify-static.py").write_text(
-            "def app_settings():\n    return [{'MARKETING_VERSION':'0.1.0','CURRENT_PROJECT_VERSION':'1'}]\n")
+            "import os\ndef app_settings():\n"
+            "    return [{'MARKETING_VERSION':os.environ.get('MOCK_VERSION','0.1.0'),"
+            "'CURRENT_PROJECT_VERSION':os.environ.get('MOCK_BUILD','1')}]\n")
         executable = self.root / "mock-bin"
         executable.mkdir()
         mock = r'''#!/usr/bin/env python3
@@ -82,6 +84,36 @@ else:
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def preflight(self, version, build, **settings):
+        return subprocess.run([str(self.root / "scripts/release-preflight.sh"), version, build],
+                              env=dict(self.env, **settings), capture_output=True, text=True)
+
+    def test_current_version_and_legacy_three_part_tag_names(self):
+        for version, build in [("1.0", "2"), ("0.1.0", "1")]:
+            with self.subTest(version=version):
+                result = self.preflight(version, build, MOCK_VERSION=version, MOCK_BUILD=build)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"PASS: testflight-{version}-build{build} ", result.stdout)
+
+    def test_invalid_versions_are_rejected_before_git_or_github(self):
+        for version in ["1", "1.", "1..0", ".1.0", "1.0.0.1", "1.0-beta", "v1.0", "1.0 "]:
+            with self.subTest(version=version):
+                result = self.preflight(version, "2", MOCK_VERSION=version, MOCK_BUILD="2")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Invalid version/build", result.stderr)
+        self.assertFalse((self.root / "calls").exists())
+
+    def test_project_version_and_build_must_match_exactly(self):
+        for version, build in [("1.0.0", "2"), ("1.0", "3")]:
+            with self.subTest(version=version, build=build):
+                result = self.preflight(version, build, MOCK_VERSION="1.0", MOCK_BUILD="2")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("differs from project", result.stderr)
+        calls = (self.root / "calls").read_text()
+        self.assertNotIn("git show-ref", calls)
+        self.assertNotIn("git tag ", calls)
+        self.assertNotIn("git push ", calls)
 
     def test_dry_run_and_fail_closed_paths_never_tag_or_push(self):
         for case in ["", "branch", "dirty", "remote-drift", "existing-tag", "remote-tag",
